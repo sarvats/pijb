@@ -30,4 +30,5 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src"]
 markers = ["network: downloads models or datasets from Hugging Face (deselect with -m \"not network\")"]

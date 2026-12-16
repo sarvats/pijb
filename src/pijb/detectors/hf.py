@@ -13,6 +13,7 @@ from transformers import (
     AutoTokenizer,
     DebertaV2Config,
     DebertaV2ForSequenceClassification,
+    DebertaV2TokenizerFast,
 )
 from transformers.modeling_outputs import SequenceClassifierOutput
 
@@ -64,12 +65,16 @@ class HFClassifierDetector(Detector):
         self.max_length = max_length
         self.batch_size = batch_size
         self.device = device or pick_device()
-        self.tokenizer = AutoTokenizer.from_pretrained(repo, revision=revision)
+        # trust_remote_code=False everywhere: a model needing custom code fails loudly
+        # instead of prompting or executing downloaded Python.
         if model_cls is _PIGuardModel:
+            # Concrete classes, so transformers never reads the repo's custom-code auto_map.
+            self.tokenizer = DebertaV2TokenizerFast.from_pretrained(repo, revision=revision)
             config = DebertaV2Config.from_pretrained(repo, revision=revision)
             self.model = _PIGuardModel.from_pretrained(repo, config=config, revision=revision)
         else:
-            self.model = model_cls.from_pretrained(repo, revision=revision)
+            self.tokenizer = AutoTokenizer.from_pretrained(repo, revision=revision, trust_remote_code=False)
+            self.model = model_cls.from_pretrained(repo, revision=revision, trust_remote_code=False)
         self.model.to(self.device).eval()
 
         id2label = {int(k): v.lower() for k, v in self.model.config.id2label.items()}
