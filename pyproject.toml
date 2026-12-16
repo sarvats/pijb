@@ -1,0 +1,33 @@
+[project]
+name = "pijb"
+version = "0.1.0"
+description = "Prompt injection and jailbreak detection, with a benchmark harness"
+readme = "README.md"
+authors = [
+    { name = "sarvts", email = "srtkvts@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "datasets>=5.2.0",
+    "pandas>=3.1.2",
+    "scikit-learn>=1.10.0",
+    "tabulate>=0.10.0",
+    "torch>=2.15.0",
+    "transformers>=5.27.1",
+]
+
+[project.scripts]
+pijb = "pijb.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.11.16,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["network: downloads models or datasets from Hugging Face (deselect with -m \"not network\")"]
