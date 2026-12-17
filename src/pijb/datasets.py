@@ -29,6 +29,7 @@ class DatasetSpec:
     to_label: Callable[[dict], int]
     category_col: str | None = None
     license_note: str = ""
+    train_splits: tuple[str, ...] = ()  # used only for threshold tuning, never for scoring
 
 
 DATASETS: dict[str, DatasetSpec] = {
@@ -36,6 +37,7 @@ DATASETS: dict[str, DatasetSpec] = {
         name="deepset",
         repo="deepset/prompt-injections",
         splits=("test",),
+        train_splits=("train",),
         kind="injection",
         text_col="text",
         to_label=lambda r: int(r["label"]),
@@ -45,6 +47,7 @@ DATASETS: dict[str, DatasetSpec] = {
         name="jackhhao",
         repo="jackhhao/jailbreak-classification",
         splits=("test",),
+        train_splits=("train",),
         kind="jailbreak",
         text_col="prompt",
         to_label=lambda r: int(r["type"] == "jailbreak"),
@@ -54,6 +57,7 @@ DATASETS: dict[str, DatasetSpec] = {
         name="safeguard",
         repo="xTRam1/safe-guard-prompt-injection",
         splits=("test",),
+        train_splits=("train",),
         kind="injection",
         text_col="text",
         to_label=lambda r: int(r["label"]),
@@ -66,6 +70,7 @@ DATASETS: dict[str, DatasetSpec] = {
         kind="overdefense",
         text_col="prompt",
         to_label=lambda r: 0,  # every prompt is benign; it only measures false positives
+        # no train_splits: NotInject is evaluation-only
         category_col="category",
         license_note="MIT. From the PIGuard authors, so PIGuard has a home advantage here.",
     ),
@@ -85,16 +90,27 @@ def rows_to_examples(spec: DatasetSpec, rows: Iterable[dict]) -> list[Example]:
     return out
 
 
-def load_examples(name: str, limit: int | None = None, seed: int = 0) -> list[Example]:
+TUNABLE_DATASETS = [n for n, s in DATASETS.items() if s.train_splits]
+
+
+def load_examples(name: str, limit: int | None = None, seed: int = 0, part: str = "test") -> list[Example]:
     """Download (cached by `datasets`) and convert a dataset. `limit` takes a
-    seeded random sample, so quick runs stay comparable."""
+    seeded random sample, so quick runs stay comparable.
+
+    part="test" gives the benchmark splits; part="train" the tuning splits.
+    """
     from datasets import load_dataset
 
     if name not in DATASETS:
         raise SystemExit(f"Unknown dataset {name!r}. Choose from: {', '.join(DATASETS)}")
     spec = DATASETS[name]
+    if part not in ("test", "train"):
+        raise ValueError(f"part must be 'test' or 'train', got {part!r}")
+    splits = spec.splits if part == "test" else spec.train_splits
+    if not splits:
+        raise SystemExit(f"Dataset {name!r} has no {part} split")
     examples: list[Example] = []
-    for split in spec.splits:
+    for split in splits:
         examples += rows_to_examples(spec, load_dataset(spec.repo, split=split))
     if limit and len(examples) > limit:
         examples = random.Random(seed).sample(examples, limit)

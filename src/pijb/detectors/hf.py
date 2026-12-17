@@ -83,9 +83,25 @@ class HFClassifierDetector(Detector):
         if not self.attack_ids:
             raise ValueError(f"{repo}: none of {attack_labels} in model labels {id2label}")
         self.id2label = id2label
+        # Optional text -> Prediction memo. Off by default so benchmark latency stays honest;
+        # tuning turns it on so combined detectors reuse member scores instead of re-running models.
+        self.memo: dict[str, Prediction] | None = None
+
+    def enable_memo(self) -> None:
+        if self.memo is None:
+            self.memo = {}
+
+    def predict_batch(self, texts: list[str]) -> list[Prediction]:
+        if self.memo is None:
+            return self._predict(texts)
+        missing = list(dict.fromkeys(t for t in texts if t not in self.memo))
+        if missing:
+            self.memo.update(zip(missing, self._predict(missing)))
+        # rebuild with the current threshold, in case it changed after scoring
+        return [Prediction(self.memo[t].score, self.memo[t].score >= self.threshold, self.memo[t].reasons) for t in texts]
 
     @torch.inference_mode()
-    def predict_batch(self, texts: list[str]) -> list[Prediction]:
+    def _predict(self, texts: list[str]) -> list[Prediction]:
         preds: list[Prediction] = []
         for i in range(0, len(texts), self.batch_size):
             chunk = texts[i : i + self.batch_size]

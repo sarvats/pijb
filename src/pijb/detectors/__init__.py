@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from functools import cache
+import json
+from pathlib import Path
 
 from pijb.detectors.base import Detector
 from pijb.detectors.combined import CombinedDetector
@@ -72,10 +73,39 @@ DETECTORS: dict[str, Callable[[], Detector]] = {
 DEFAULT_DETECTORS = ["heuristic", "protectai-v2", "piguard"]
 
 
-@cache
+_LOADED: dict[str, Detector] = {}
+_THRESHOLDS: dict[str, float] = {}
+
+
 def load_detector(name: str) -> Detector:
-    """Build a detector once per process; combined detectors reuse loaded models."""
-    try:
-        return DETECTORS[name]()
-    except KeyError:
-        raise SystemExit(f"Unknown detector {name!r}. Choose from: {', '.join(DETECTORS)}") from None
+    """Build a detector once per process; combined detectors reuse loaded models.
+    A tuned threshold, if set, is applied."""
+    if name not in _LOADED:
+        if name not in DETECTORS:
+            raise SystemExit(f"Unknown detector {name!r}. Choose from: {', '.join(DETECTORS)}")
+        _LOADED[name] = DETECTORS[name]()
+        if name in _THRESHOLDS:
+            _LOADED[name].threshold = _THRESHOLDS[name]
+    return _LOADED[name]
+
+
+def set_thresholds(thresholds: dict[str, float]) -> None:
+    """Override default thresholds, for detectors loaded before or after this call."""
+    _THRESHOLDS.update(thresholds)
+    for name, t in thresholds.items():
+        if name in _LOADED:
+            _LOADED[name].threshold = t
+
+
+def load_thresholds(path: str | Path) -> dict[str, float]:
+    """Read a file written by `pijb tune` and apply it. Detectors without a tuned threshold keep their default."""
+    data = json.loads(Path(path).read_text())
+    thresholds = {name: v["threshold"] for name, v in data["detectors"].items() if v.get("threshold") is not None}
+    set_thresholds(thresholds)
+    return thresholds
+
+
+def reset() -> None:
+    """Forget loaded detectors and tuned thresholds (for tests)."""
+    _LOADED.clear()
+    _THRESHOLDS.clear()
